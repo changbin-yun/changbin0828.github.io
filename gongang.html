@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>팀플 공강 찾기 | 윤창빈</title>
+<style>
+/* 흑백 테마와 공강 표시용 초록색 */
+:root{--bg:#f5f5f5;--ink:#111;--muted:#686868;--line:#e4e4e4;--green:#16803d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+main{max-width:780px;margin:auto;padding:24px 18px 50px}
+h1{font-size:32px;letter-spacing:-1.5px;margin:18px 0 4px}
+h2{font-size:19px;margin:0 0 14px}
+p{margin:8px 0}
+small,.muted{font-size:13px;color:var(--muted)}
+a{color:var(--muted);text-decoration:none}
+.card{background:#fff;border:1px solid var(--line);border-radius:16px;margin:16px 0;padding:22px}
+.row{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.wrap{flex-wrap:wrap}
+input,button{font:inherit}
+input{min-width:0;width:100%;border:1px solid var(--line);border-radius:10px;padding:12px;font-size:16px}
+button{cursor:pointer;border:0;background:#111;color:white;border-radius:9px;padding:12px 14px}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+.secondary{background:#eee;color:#222;font-size:13px}
+.wide{width:100%;margin-top:14px}
+table{width:100%;table-layout:fixed;border-spacing:4px}
+th{font-size:12px;color:var(--muted);font-weight:600;white-space:nowrap}
+th:first-child{width:44px}
+td{padding:0}
+.slot{width:100%;height:45px;padding:0;background:#f1f1f1;color:#777;border:1px solid #e5e5e5;font-weight:700}
+.slot.selected{background:var(--green);color:white;border-color:var(--green)}
+.result{font-size:17px}
+.all{background:#12632f!important;color:#fff!important}
+.result small{display:block;color:inherit;font-size:9px}
+.green{color:var(--green);font-weight:750}
+.member{display:flex;align-items:center;gap:6px;border-radius:10px;background:#f3f3f3;padding:6px 8px}
+.member button{padding:5px 8px;font-size:12px}
+#detail,.common{background:#eaf5ed;padding:12px;border-radius:10px;margin-top:8px}
+#status{min-height:22px;color:var(--green);font-size:13px}
+button:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:540px){main{padding:15px 10px 30px}.card{padding:14px 10px}h1{font-size:27px}th:first-child{width:34px}th{font-size:11px}table{border-spacing:3px}.slot{height:42px}.secondary{padding:9px 10px}}
+</style>
+</head>
+<body>
+<main>
+<nav><a href="index.html">← 포트폴리오</a></nav>
+<h1>팀플 공강 찾기</h1>
+<p class="muted">팀원들의 공강 시간표를 모아 공통으로 비는 시간을 찾으세요.</p>
+<section class="card">
+<h2>나의 공강 시간</h2>
+<form id="nameForm" class="row"><input id="name" placeholder="이름 입력" maxlength="30" aria-label="팀원 이름" required><button class="secondary">불러오기</button></form>
+<p class="muted">공강인 칸을 눌러 선택한 뒤 저장하세요.</p>
+<div class="row wrap"><span id="selectedCount" class="green">0개 선택</span><div><button type="button" class="secondary" id="all">전체 선택</button> <button type="button" class="secondary" id="clear">해제</button></div></div>
+<table id="personal" aria-label="개인 공강 시간표"></table>
+<button class="wide" id="save">시간표 저장</button>
+<p id="status" role="status" aria-live="polite"></p>
+</section>
+<section class="card">
+<div class="row"><h2>참여 팀원</h2><strong class="green" id="count">0명</strong></div>
+<div id="members" class="row wrap" style="justify-content:flex-start"></div>
+<p class="muted">저장된 팀원만 결과에 포함됩니다.</p>
+</section>
+<section class="card">
+<h2>전체 공강 현황</h2>
+<p class="muted">숫자는 공강 인원이며, 진한 초록색은 전원 공강입니다. 칸을 누르면 이름을 확인할 수 있습니다.</p>
+<table id="results" aria-label="전체 공강 시간표"></table>
+<div id="detail" hidden></div>
+</section>
+<section class="card">
+<h2>모두가 비는 시간</h2>
+<div id="common"></div>
+<button class="wide" id="copy">공통 공강 시간 복사</button>
+</section>
+<section class="card">
+<h2>팀원 데이터 공유</h2>
+<p class="muted">서버 없는 버전입니다. 다른 기기에서 입력한 시간표는 JSON 파일로 보내고 여기서 불러오세요. 동일한 이름은 가져온 정보로 갱신됩니다.</p>
+<div class="row wrap"><button id="export" class="secondary">데이터 내보내기</button><button id="import" class="secondary">데이터 불러오기</button><input id="file" type="file" accept=".json,application/json" hidden style="display:none"></div>
+</section>
+</main>
+<script>
+"use strict";
+// 공강 시간 정의와 브라우저 저장소
+const DAYS=["월","화","수","목","금"], SLOTS=DAYS.flatMap(d=>Array.from({length:9},(_,i)=>d+"-"+(i+1)));
+const KEY="team_schedule_local_v1", $=id=>document.getElementById(id);
+let members=[], selected=new Set(), detailSlot=null;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function normalizeName(s){return typeof s==="string"?s.normalize("NFC").trim().replace(/\s+/g," "):"";}
+function validate(data){
+ if(!Array.isArray(data))throw Error("올바른 데이터 파일이 아닙니다.");
+ const map=new Map();
+ for(const m of data){
+  const name=normalizeName(m?.name);
+  if(!name||name.length>30||!Array.isArray(m.slots)||m.slots.some(s=>!SLOTS.includes(s)))throw Error("이름 또는 시간표 형식을 확인해 주세요.");
+  map.set(name,{name,slots:[...new Set(m.slots)]});
+ }
+ return [...map.values()];
+}
+function notify(s){$("status").textContent=s;}
+function persist(){try{localStorage.setItem(KEY,JSON.stringify(members));}catch(e){notify("브라우저 자동 저장이 제한되어 있습니다.");}}
+try{members=validate(JSON.parse(localStorage.getItem(KEY)||"[]"));}catch(e){members=[];}
+// 개인 시간표와 전체 집계 시간표 생성
+function table(id,cell){
+ let html="<thead><tr><th>교시</th>"+DAYS.map(d=>"<th>"+d+"</th>").join("")+"</tr></thead><tbody>";
+ for(let p=1;p<=9;p++)html+="<tr><th scope='row'>"+p+"교시</th>"+DAYS.map(d=>"<td>"+cell(d+"-"+p)+"</td>").join("")+"</tr>";
+ $(id).innerHTML=html+"</tbody>";
+}
+function label(s){const [d,p]=s.split("-");return d+"요일 "+p+"교시";}
+function personal(){
+ table("personal",s=>'<button type="button" class="slot '+(selected.has(s)?"selected":"")+'" data-slot="'+s+'" aria-label="'+label(s)+'" aria-pressed="'+selected.has(s)+'">'+(selected.has(s)?"✓":"·")+"</button>");
+ $("selectedCount").textContent=selected.size+"개 선택";
+}
+function free(s){return members.filter(m=>m.slots.includes(s));}
+function common(){return SLOTS.filter(s=>members.length>0&&free(s).length===members.length);}
+function renderDetail(){
+ $("detail").hidden=!detailSlot;
+ if(detailSlot){const names=free(detailSlot).map(m=>m.name);$("detail").textContent=label(detailSlot)+" · "+names.length+"/"+members.length+"명: "+(names.join(", ")||"없음");}
+}
+function render(){
+ $("count").textContent=members.length+"명";
+ $("members").innerHTML=members.map((m,i)=>'<div class="member"><button class="secondary" data-load="'+i+'">'+esc(m.name)+'</button><button class="secondary" data-remove="'+i+'" aria-label="'+esc(m.name)+' 삭제">×</button></div>').join("")||'<span class="muted">저장된 팀원이 없습니다.</span>';
+ table("results",s=>{
+  const n=free(s).length,total=members.length,all=total>0&&n===total,ratio=total?n/total:0;
+  const bg=n?"rgb("+Math.round(235-115*ratio)+","+Math.round(248-50*ratio)+","+Math.round(239-88*ratio)+")":"#f1f1f1";
+  return '<button class="slot result '+(all?"all":"")+'" data-result="'+s+'" style="background:'+bg+';color:#123b22" aria-label="'+label(s)+", "+n+"명 공강"+'">'+n+(all?"<small>전원</small>":"")+"</button>";
+ });
+ const times=common();
+ $("common").innerHTML=times.map(s=>'<div class="common">'+label(s)+' <strong class="green">전원 가능</strong></div>').join("")||'<p class="muted">'+(members.length?"공통 공강이 없습니다.":"팀원을 등록해 주세요.")+"</p>";
+ $("copy").disabled=!times.length;
+ renderDetail();persist();
+}
+// 이름으로 수정 및 저장
+function load(name){const m=members.find(m=>m.name===name);$("name").value=name;selected=new Set(m?.slots||[]);personal();notify(m?"저장된 시간표를 불러왔습니다.":"신규 팀원입니다.");}
+$("nameForm").addEventListener("submit",e=>{e.preventDefault();const name=normalizeName($("name").value);if(name)load(name);});
+$("personal").addEventListener("click",e=>{const b=e.target.closest("[data-slot]");if(!b)return;const s=b.dataset.slot;selected.has(s)?selected.delete(s):selected.add(s);b.classList.toggle("selected",selected.has(s));b.setAttribute("aria-pressed",selected.has(s));b.textContent=selected.has(s)?"✓":"·";$("selectedCount").textContent=selected.size+"개 선택";});
+$("all").onclick=()=>{selected=new Set(SLOTS);personal();};
+$("clear").onclick=()=>{selected.clear();personal();};
+$("save").onclick=()=>{
+ const name=normalizeName($("name").value);
+ if(!name||name.length>30){notify("이름을 확인해 주세요.");$("name").focus();return;}
+ if(members.some(m=>m.name===name)&&!confirm(name+"님의 기존 시간표를 수정할까요?"))return;
+ if(!selected.size&&!confirm("공강이 없는 상태로 저장할까요?"))return;
+ members=[...members.filter(m=>m.name!==name),{name,slots:[...selected]}];$("name").value=name;render();notify(name+"님의 시간표를 저장했습니다.");
+};
+$("members").addEventListener("click",e=>{
+ const b=e.target.closest("button");if(!b)return;
+ if(b.dataset.load!==undefined)load(members[Number(b.dataset.load)].name);
+ if(b.dataset.remove!==undefined){const m=members[Number(b.dataset.remove)];if(confirm(m.name+"님의 기록을 삭제할까요?")){members=members.filter(x=>x!==m);render();}}
+});
+$("results").addEventListener("click",e=>{const b=e.target.closest("[data-result]");if(b){detailSlot=b.dataset.result;renderDetail();}});
+// 공통 공강 결과 복사 및 JSON 공유
+$("copy").onclick=async()=>{const text="[팀플 공통 공강]\n"+common().map(label).join("\n");try{await navigator.clipboard.writeText(text);alert("복사되었습니다.");}catch(e){prompt("직접 복사해 주세요.",text);}};
+$("export").onclick=()=>{const blob=new Blob([JSON.stringify(members,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="gongang-data.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+$("import").onclick=()=>$("file").click();
+$("file").onchange=async e=>{const file=e.target.files[0];if(!file)return;try{const data=validate(JSON.parse(await file.text()));if(data.length&&confirm(data.length+"명의 데이터를 합칠까요? 같은 이름은 갱신됩니다.")){members=validate([...members,...data]);render();alert("데이터를 불러왔습니다.");}}catch(e){alert(e.message);}finally{$("file").value="";}};
+personal();render();
+</script>
+</body>
+</html>
