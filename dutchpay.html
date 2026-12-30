@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>더치페이 계산기 | 윤창빈</title>
+<style>
+/* 흑백 테마와 초록색 금액 */
+:root{--bg:#f4f4f4;--surface:#fff;--ink:#111;--muted:#666;--line:#e5e5e5;--green:#16803d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+main{max-width:760px;margin:auto;padding:24px 18px 48px}
+a{color:var(--muted);text-decoration:none}
+nav,header,.head,.row{display:flex;justify-content:space-between;align-items:center;gap:12px}
+nav{font-size:13px;margin-bottom:24px}
+h1{font-size:30px;letter-spacing:-1.5px;margin:0}
+h2{font-size:19px;margin:0}
+h3{font-size:14px;margin:22px 0 8px}
+.card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:24px;margin:18px 0}
+.head{margin-bottom:18px}
+small,.muted{color:var(--muted);font-size:13px}
+button,input,select{font:inherit}
+button{border:0;background:#111;color:white;border-radius:10px;padding:12px 16px;cursor:pointer;white-space:nowrap}
+button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,a:focus-visible{outline:2px solid var(--green);outline-offset:3px}
+input,select{width:100%;min-width:0;border:1px solid var(--line);padding:12px;border-radius:10px;font-size:16px;background:white}
+input:focus,select:focus{outline:2px solid #888;outline-offset:1px}
+form{display:flex;gap:8px}
+.expense-form{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:10px}
+.expense-form button,.wide{grid-column:1/-1;width:100%}
+label{display:block;color:var(--muted);font-size:12px}
+label input,label select{display:block;margin-top:5px;color:var(--ink)}
+.money,#amount{color:var(--green);font-weight:750;font-variant-numeric:tabular-nums}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.chip{display:flex;align-items:center;gap:8px;background:#f0f0f0;border-radius:30px;padding:5px 8px 5px 13px;overflow-wrap:anywhere}
+.remove,.reset{background:transparent;color:var(--muted);padding:7px 10px}
+.remove{font-size:18px}
+.remove:hover,.reset:hover{background:#eee;color:#111}
+.item{padding:12px 0;border-bottom:1px solid var(--line)}
+.item:last-child{border:0}
+.item>div:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
+.empty{color:var(--muted);text-align:center;padding:16px 0;font-size:13px}
+.summary{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.summary>div,.transfer{background:#f3f3f3;border-radius:12px;padding:14px;min-width:0}
+.summary strong{display:block;font-size:clamp(17px,4.5vw,26px);overflow-wrap:anywhere}
+.transfer{margin:8px 0}
+.transfer span:first-child{overflow-wrap:anywhere}
+.transfer .money{white-space:nowrap}
+footer{text-align:center;color:var(--muted);font-size:12px}
+#status{min-height:22px;margin:10px 0;color:var(--muted);font-size:13px}
+@media(max-width:540px){main{padding:20px 12px 40px}.card{padding:16px}h1{font-size:26px}.expense-form{grid-template-columns:1fr 1fr}.expense-form label:first-child{grid-column:1/-1}.row{gap:8px}}
+</style>
+</head>
+<body>
+<main>
+<nav><a href="index.html">← 포트폴리오</a><small>V1.1</small></nav>
+<header><h1>더치페이 계산기</h1><button class="reset" id="reset">전체 초기화</button></header>
+<section class="card">
+<div class="head"><h2>참석자</h2><small id="peopleCount">0명</small></div>
+<form id="personForm"><input id="person" maxlength="30" placeholder="참석자 이름" aria-label="참석자 이름" required><button>+ 추가</button></form>
+<div class="chips" id="people"></div>
+</section>
+<section class="card">
+<div class="head"><h2>지출 목록</h2><small id="expenseCount">0건</small></div>
+<form id="expenseForm" class="expense-form">
+<label>지출 항목<input id="expense" maxlength="80" placeholder="예: 저녁 식사" required></label>
+<label>금액 (원)<input id="amount" inputmode="numeric" placeholder="0" required></label>
+<label>결제자<select id="payer" required></select></label>
+<button id="addExpense">+ 지출 추가</button>
+</form>
+<div id="expenses" style="margin-top:14px"></div>
+</section>
+<section class="card">
+<div class="head"><h2>정산 결과</h2></div>
+<div class="summary"><div><small>총 지출 금액</small><strong class="money" id="total">0원</strong></div><div><small>1인당 부담금</small><strong class="money" id="share">0원</strong></div></div>
+<p class="muted" id="rounding"></p>
+<h3>참석자별 정산 내역</h3><div id="balances"></div>
+<h3>송금 안내</h3><div id="transfers"></div>
+<p id="count" class="muted"></p>
+<button class="wide" id="copy" disabled>정산 결과 복사</button>
+<div id="status" role="status" aria-live="polite"></div>
+</section>
+<footer>입력 정보는 현재 브라우저에 저장됩니다.</footer>
+</main>
+<script>
+"use strict";
+// 이전 버전과 같은 저장 키 및 데이터 구조를 사용
+const KEY="dutch_pay_calculator_v1", MAX=1000000000000;
+const $=id=>document.getElementById(id);
+const money=n=>n.toLocaleString("ko-KR")+"원";
+const id=()=>Date.now().toString(36)+"-"+Math.random().toString(36).slice(2);
+const esc=x=>String(x).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let participants=[], expenses=[], result=null;
+function notice(s){$("status").textContent=s;}
+function save(){try{localStorage.setItem(KEY,JSON.stringify({participants,expenses}));}catch(e){notice("브라우저에 자동 저장할 수 없습니다.");}}
+// 저장된 데이터 검증 및 복원
+try{
+ const data=JSON.parse(localStorage.getItem(KEY)||"{}"), ids=new Set(), names=new Set(), expenseIds=new Set();
+ participants=(Array.isArray(data.participants)?data.participants:[]).filter(p=>{
+  if(!p||typeof p.id!=="string"||typeof p.name!=="string"||!p.name.trim()||ids.has(p.id)||names.has(p.name))return false;
+  ids.add(p.id);names.add(p.name);return true;
+ });
+ let sum=0;
+ expenses=(Array.isArray(data.expenses)?data.expenses:[]).filter(e=>{
+  if(!e||typeof e.id!=="string"||expenseIds.has(e.id)||typeof e.name!=="string"||!e.name.trim()||!ids.has(e.payerId)||!Number.isSafeInteger(e.amount)||e.amount<=0||sum+e.amount>MAX)return false;
+  expenseIds.add(e.id);sum+=e.amount;return true;
+ });
+}catch(e){participants=[];expenses=[];}
+// 참석자 추가와 삭제
+$("personForm").addEventListener("submit",e=>{
+ e.preventDefault();const name=$("person").value.trim();
+ if(!name||participants.some(p=>p.name===name)){notice("이름을 확인해 주세요. 중복 이름은 사용할 수 없습니다.");return;}
+ participants.push({id:id(),name});$("person").value="";render();$("person").focus();
+});
+$("people").addEventListener("click",e=>{
+ const b=e.target.closest("[data-person]");if(!b)return;
+ if(expenses.length&&!confirm("참석자를 삭제하면 해당 결제 내역이 삭제되고 부담금이 다시 계산됩니다. 계속할까요?"))return;
+ participants=participants.filter(p=>p.id!==b.dataset.person);
+ expenses=expenses.filter(x=>x.payerId!==b.dataset.person);render();
+});
+// 금액 입력에 원 단위 쉼표 적용
+$("amount").addEventListener("input",e=>{
+ const digits=e.target.value.replace(/[^0-9]/g,"");
+ const n=Number(digits);
+ e.target.value=digits&&Number.isSafeInteger(n)&&n<=MAX?n.toLocaleString("ko-KR"):"";
+});
+$("expenseForm").addEventListener("submit",e=>{
+ e.preventDefault();
+ const name=$("expense").value.trim(),amount=Number($("amount").value.replace(/,/g,"")),payerId=$("payer").value;
+ if(!name||!Number.isSafeInteger(amount)||amount<=0||!participants.some(p=>p.id===payerId)||expenses.reduce((s,x)=>s+x.amount,0)+amount>MAX){notice("지출 항목, 금액, 결제자를 확인해 주세요.");return;}
+ expenses.push({id:id(),name,amount,payerId});$("expense").value="";$("amount").value="";render();$("expense").focus();
+});
+$("expenses").addEventListener("click",e=>{
+ const b=e.target.closest("[data-expense]");if(!b)return;
+ expenses=expenses.filter(x=>x.id!==b.dataset.expense);render();
+});
+// 균등 부담금과 송금 목록 계산: 탐욕 방식으로 송금 수를 줄임
+function calculate(people,items){
+ const total=items.reduce((s,x)=>s+x.amount,0),n=people.length,base=n?Math.floor(total/n):0,remainder=n?total%n:0;
+ const paid=new Map(people.map(p=>[p.id,0]));
+ items.forEach(x=>paid.set(x.payerId,paid.get(x.payerId)+x.amount));
+ const balances=people.map((p,i)=>{const share=base+(i<remainder?1:0);return {...p,paid:paid.get(p.id),share,balance:paid.get(p.id)-share};});
+ const creditors=balances.filter(p=>p.balance>0).map(p=>({name:p.name,amount:p.balance}));
+ const debtors=balances.filter(p=>p.balance<0).map(p=>({name:p.name,amount:-p.balance}));
+ const transfers=[];
+ while(creditors.length&&debtors.length){
+  creditors.sort((a,b)=>b.amount-a.amount);debtors.sort((a,b)=>b.amount-a.amount);
+  const c=creditors[0],d=debtors[0],amount=Math.min(c.amount,d.amount);
+  transfers.push({from:d.name,to:c.name,amount});c.amount-=amount;d.amount-=amount;
+  if(!c.amount)creditors.shift();if(!d.amount)debtors.shift();
+ }
+ return {total,base,remainder,balances,transfers};
+}
+// 전체 입력과 정산 결과 갱신
+function render(){
+ $("peopleCount").textContent=participants.length+"명";
+ $("expenseCount").textContent=expenses.length+"건";
+ $("people").innerHTML=participants.map(p=>'<div class="chip">'+esc(p.name)+'<button class="remove" type="button" data-person="'+esc(p.id)+'" aria-label="'+esc(p.name)+' 삭제">×</button></div>').join("")||'<small>참석자를 추가해 주세요.</small>';
+ const old=$("payer").value;
+ $("payer").innerHTML='<option value="">결제자 선택</option>'+participants.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join("");
+ if(participants.some(p=>p.id===old))$("payer").value=old;else if(participants.length===1)$("payer").value=participants[0].id;
+ $("addExpense").disabled=!participants.length;
+ $("expenses").innerHTML=expenses.map(x=>'<div class="row item"><div><strong>'+esc(x.name)+'</strong><div class="muted">'+esc(participants.find(p=>p.id===x.payerId).name)+' 결제</div></div><span class="money">'+money(x.amount)+'</span><button class="remove" data-expense="'+esc(x.id)+'" aria-label="지출 삭제">×</button></div>').join("")||'<div class="empty">등록된 지출이 없습니다.</div>';
+ result=calculate(participants,expenses);
+ const {total,base,remainder,balances,transfers}=result;
+ $("total").textContent=money(total);
+ $("share").textContent=remainder?base.toLocaleString("ko-KR")+"~"+money(base+1):money(base);
+ $("rounding").textContent=remainder?"등록 순서상 앞의 "+remainder+"명에게 1원씩 추가 배분했습니다.":"";
+ const ready=participants.length>0&&expenses.length>0;
+ $("balances").innerHTML=ready?balances.map(p=>'<div class="row item"><div><strong>'+esc(p.name)+'</strong><div class="muted">결제 <span class="money">'+money(p.paid)+'</span> · 부담 <span class="money">'+money(p.share)+'</span></div></div><div style="text-align:right"><small>'+(p.balance>0?"받을 금액":p.balance<0?"보낼 금액":"정산 완료")+'</small><div class="money">'+money(Math.abs(p.balance))+'</div></div></div>').join(""):'<div class="empty">정산할 내역이 없습니다.</div>';
+ $("transfers").innerHTML=!ready?'<div class="empty">참석자와 지출을 입력해 주세요.</div>':transfers.map(t=>'<div class="row transfer"><span>'+esc(t.from)+' → '+esc(t.to)+'</span><strong class="money">'+money(t.amount)+'</strong></div>').join("")||'<div class="empty">추가 송금이 필요하지 않습니다.</div>';
+ $("count").textContent=ready?"총 송금 횟수: "+transfers.length+"회":"";
+ $("copy").disabled=!ready;save();
+}
+// 정산 결과 복사 (권한이 없으면 수동 복사)
+$("copy").addEventListener("click",async()=>{
+ const r=result;
+ const lines=["[더치페이 정산 안내]","참석자: "+participants.length+"명","총 지출: "+money(r.total),"1인당 부담금: "+$("share").textContent,"","■ 지출 내역",...expenses.map(x=>x.name+" "+money(x.amount)+" ("+participants.find(p=>p.id===x.payerId).name+" 결제)"),"","■ 참석자별 정산",...r.balances.map(p=>p.name+": "+(p.balance>0?"받을 금액 ":p.balance<0?"보낼 금액 ":"정산 완료 ")+money(Math.abs(p.balance))),"","■ 송금 안내",...(r.transfers.length?r.transfers.map(t=>t.from+" → "+t.to+": "+money(t.amount)):["추가 송금 없음"]),"총 송금 횟수: "+r.transfers.length+"회"];
+ const text=lines.join("\n");
+ try{await navigator.clipboard.writeText(text);notice("정산 결과를 복사했습니다.");}
+ catch(e){const a=document.createElement("textarea");a.value=text;a.style.position="fixed";a.style.left="-9999px";document.body.append(a);a.select();let ok=false;try{ok=document.execCommand("copy");}catch(e){}a.remove();if(ok)notice("정산 결과를 복사했습니다.");else prompt("정산 결과를 직접 복사해 주세요.",text);}
+});
+// 전체 초기화
+$("reset").addEventListener("click",()=>{
+ if(!confirm("모든 참석자와 지출을 초기화하시겠습니까?"))return;
+ participants=[];expenses=[];$("person").value="";$("expense").value="";$("amount").value="";render();notice("초기화되었습니다.");
+});
+render();
+</script>
+</body>
+</html>
